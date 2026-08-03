@@ -29,7 +29,16 @@ A desktop application for managing, organizing, and searching research papers. A
 | Embeddings | Python + Flask + sentence-transformers |
 | AI | OpenAI API (configurable model) |
 
-## Quick Start
+## Download
+
+**Linux (amd64):** [PaperVault_1.0.0_amd64.deb](https://kobzaond.cloud/PaperVault_1.0.0_amd64.deb)
+
+```bash
+wget https://kobzaond.cloud/PaperVault_1.0.0_amd64.deb
+sudo dpkg -i PaperVault_1.0.0_amd64.deb
+```
+
+## Quick Start (from source)
 
 ### Prerequisites
 
