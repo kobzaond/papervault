@@ -1,0 +1,38 @@
+# Dependencies
+frontend/node_modules/
+
+# Build artifacts
+frontend/dist/
+frontend/src-tauri/target/
+frontend/src-tauri/binaries/research-papers-*
+frontend/src-tauri/binaries/papervault-*
+backend/research-papers-server
+embeddings/dist/
+embeddings/build/
+embeddings/*.spec
+
+# Bundled output
+*.deb
+*.rpm
+*.msi
+*.exe
+*.AppImage
+
+# Runtime
+*.db
+__pycache__/
+*.pyc
+
+# Config (contains API keys)
+~/.config/research-papers/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
