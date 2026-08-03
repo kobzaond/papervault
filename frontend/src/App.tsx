@@ -463,6 +463,7 @@ function App() {
       {showAddDialog && (
         <AddPaperDialog
           defaultUseGpt={settings?.useGpt ?? false}
+          collectionId={selectedCollectionId !== null && selectedCollectionId !== 'unsorted' ? selectedCollectionId : null}
           onClose={() => setShowAddDialog(false)}
           onAdded={handlePaperAdded}
         />

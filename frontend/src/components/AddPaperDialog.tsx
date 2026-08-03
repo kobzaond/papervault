@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { XMarkIcon, LinkIcon, SparklesIcon } from '@heroicons/react/24/outline';
-import { addPaper } from '../api';
+import { addPaper, addPaperToCollection } from '../api';
 
 interface AddPaperDialogProps {
   defaultUseGpt: boolean;
+  collectionId?: number | null;
   onClose: () => void;
   onAdded: () => void;
 }
 
 export default function AddPaperDialog({
   defaultUseGpt,
+  collectionId,
   onClose,
   onAdded,
 }: AddPaperDialogProps) {
@@ -27,7 +29,10 @@ export default function AddPaperDialog({
     setError(null);
 
     try {
-      await addPaper(url.trim(), useGpt);
+      const paper = await addPaper(url.trim(), useGpt);
+      if (collectionId) {
+        await addPaperToCollection(collectionId, paper.id);
+      }
       onAdded();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add paper');
