@@ -19,6 +19,15 @@ DB_DIR = os.path.expanduser("~/.config/research-papers")
 DB_PATH = os.path.join(DB_DIR, "embeddings.db")
 PORT = 8090
 
+# Same policy as the backend (see *allowed-origins* in api.lisp)
+ALLOWED_ORIGINS = {
+    "tauri://localhost",       # Tauri on Linux and macOS
+    "http://tauri.localhost",  # Tauri on Windows
+    "https://tauri.localhost",
+    "http://localhost:5173",   # Vite dev server
+}
+ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+
 DOC_PREFIX = "Represent this sentence: "
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
@@ -76,6 +85,25 @@ def cosine_similarity(a, b_matrix):
     a_norm = a / (np.linalg.norm(a) + 1e-10)
     b_norms = b_matrix / (np.linalg.norm(b_matrix, axis=1, keepdims=True) + 1e-10)
     return np.dot(b_norms, a_norm)
+
+
+@app.before_request
+def check_origin():
+    """Reject other web pages and DNS rebinding; non-browser clients send no Origin."""
+    origin = request.headers.get("Origin")
+    if request.host not in ALLOWED_HOSTS or (origin is not None and origin not in ALLOWED_ORIGINS):
+        return jsonify({"error": "Forbidden"}), 403
+
+
+@app.after_request
+def add_cors_headers(response):
+    origin = request.headers.get("Origin")
+    if origin in ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return response
 
 
 @app.route("/health", methods=["GET"])
@@ -174,4 +202,4 @@ if __name__ == "__main__":
     get_model()
 
     print(f"Embedding service ready on port {PORT}")
-    app.run(host="0.0.0.0", port=PORT)
+    app.run(host="127.0.0.1", port=PORT)

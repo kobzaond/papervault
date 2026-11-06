@@ -6,6 +6,7 @@ import { addPaper, addPaperToCollection } from '../api';
 interface AddPaperDialogProps {
   defaultUseGpt: boolean;
   collectionId?: number | null;
+  workspaceId?: number | null;
   onClose: () => void;
   onAdded: () => void;
 }
@@ -13,6 +14,7 @@ interface AddPaperDialogProps {
 export default function AddPaperDialog({
   defaultUseGpt,
   collectionId,
+  workspaceId,
   onClose,
   onAdded,
 }: AddPaperDialogProps) {
@@ -29,7 +31,7 @@ export default function AddPaperDialog({
     setError(null);
 
     try {
-      const paper = await addPaper(url.trim(), useGpt);
+      const paper = await addPaper(url.trim(), useGpt, workspaceId);
       if (collectionId) {
         await addPaperToCollection(collectionId, paper.id);
       }

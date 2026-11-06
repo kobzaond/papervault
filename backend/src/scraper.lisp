@@ -162,14 +162,255 @@
     ((cl-ppcre:scan "^/" href) (concatenate 'string base-url href))
     (t (concatenate 'string base-url "/" href))))
 
+(defun extract-doi-from-url (url)
+  "Extract a DOI from various URL formats. Returns DOI string or NIL."
+  (or (cl-ppcre:register-groups-bind (d)
+          ("doi\\.org/(10\\.[^\\s?#]+)" url) d)
+      (cl-ppcre:register-groups-bind (d)
+          ("ieeexplore\\.ieee\\.org/document/(\\d+)" url)
+        (ignore-errors
+          (multiple-value-bind (body status)
+              (dex:get (format nil "https://ieeexplore.ieee.org/document/~a" d)
+                :headers '(("User-Agent" . "Mozilla/5.0"))
+                :connect-timeout 10 :read-timeout 10
+                :force-string t :max-redirects 5)
+            (when (= status 200)
+              (cl-ppcre:register-groups-bind (doi)
+                  ("\"doi\":\"(10\\.[^\"]+)\"" body)
+                doi)))))
+      (cl-ppcre:register-groups-bind (d)
+          ("dl\\.acm\\.org/doi/(?:abs/|pdf/|full/)?(10\\.[^\\s?#]+)" url) d)
+      (cl-ppcre:register-groups-bind (d)
+          ("link\\.springer\\.com/(?:article|chapter)/(10\\.[^\\s?#]+)" url) d)
+      (cl-ppcre:register-groups-bind (d)
+          ("nature\\.com/articles/([^\\s?#]+)" url)
+        (format nil "10.1038/~a" d))
+      (cl-ppcre:register-groups-bind (d)
+          ("ojs\\.aaai\\.org/index\\.php/\\w+/article/view/(\\d+)" url)
+        (ignore-errors
+          (multiple-value-bind (body status)
+              (dex:get url
+                :headers '(("User-Agent" . "Mozilla/5.0"))
+                :connect-timeout 10 :read-timeout 10
+                :force-string t :max-redirects 5)
+            (when (= status 200)
+              (cl-ppcre:register-groups-bind (doi)
+                  ("citation_doi[^>]*content=\"(10\\.[^\"]+)\"" body)
+                doi)))))))
+
+(defun fetch-bibtex-via-doi (doi)
+  "Fetch BibTeX via DOI content negotiation. Returns BibTeX string or NIL."
+  (when doi
+    (let ((doi-url (format nil "https://doi.org/~a" doi)))
+      (handler-case
+          (multiple-value-bind (body status)
+              (dex:get doi-url
+                :headers '(("Accept" . "application/x-bibtex")
+                            ("User-Agent" . "Mozilla/5.0"))
+                :connect-timeout 10 :read-timeout 10
+                :force-string t :max-redirects 5)
+            (when (and (= status 200) body (cl-ppcre:scan "@" body))
+              (str:trim body)))
+        (error () nil)))))
+
+(defun fetch-bibtex-for-url (url)
+  "Fetch BibTeX citation for a paper URL from known sources.
+Returns the BibTeX string or NIL if not available."
+  (handler-case
+      (cond
+        ;; arXiv
+        ((cl-ppcre:scan "arxiv\\.org" url)
+         (let ((arxiv-id (or (cl-ppcre:register-groups-bind (id)
+                                 ("arxiv\\.org/(?:abs|pdf)/([\\d.]+)" url)
+                               id)
+                             (cl-ppcre:register-groups-bind (id)
+                                 ("arxiv\\.org/(?:abs|pdf)/(\\S+?)(?:\\.pdf)?$" url)
+                               id))))
+           (when arxiv-id
+             (let ((bibtex-url (format nil "https://arxiv.org/bibtex/~a" arxiv-id)))
+               (multiple-value-bind (body status)
+                   (dex:get bibtex-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 3)
+                 (when (and (= status 200) body (cl-ppcre:scan "@" body))
+                   (str:trim body)))))))
+        ;; ACL Anthology
+        ((cl-ppcre:scan "aclanthology\\.org" url)
+         (let ((acl-id (cl-ppcre:register-groups-bind (id)
+                           ("aclanthology\\.org/([^/]+?)/?$" url)
+                         id)))
+           (when acl-id
+             (let ((bib-url (format nil "https://aclanthology.org/~a.bib" acl-id)))
+               (multiple-value-bind (body status)
+                   (dex:get bib-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 3)
+                 (when (and (= status 200) body (cl-ppcre:scan "@" body))
+                   (str:trim body)))))))
+        ;; OpenReview
+        ((cl-ppcre:scan "openreview\\.net" url)
+         (let ((or-id (cl-ppcre:register-groups-bind (id)
+                          ("openreview\\.net/(?:forum|pdf)\\?id=([^\\s&#]+)" url)
+                        id)))
+           (when or-id
+             (let ((api-url (format nil "https://api2.openreview.net/notes?id=~a" or-id)))
+               (handler-case
+                   (multiple-value-bind (body status)
+                       (dex:get api-url
+                         :headers '(("User-Agent" . "Mozilla/5.0"))
+                         :connect-timeout 10 :read-timeout 10
+                         :force-string t :max-redirects 3)
+                     (when (= status 200)
+                       (let* ((json (cl-json:decode-json-from-string body))
+                              (notes (cdr (assoc :notes json)))
+                              (note (first notes))
+                              (content (cdr (assoc :content note))))
+                         (when content
+                           (let ((title (or (cdr (assoc :title content)) ""))
+                                 (authors (cdr (assoc :authors content)))
+                                 (venue (or (cdr (assoc :venue content)) ""))
+                                 (year (or (cl-ppcre:register-groups-bind (y)
+                                               ("(\\d{4})" (or venue "")) y) "")))
+                             (format nil "@inproceedings{~a,~%  title={~a},~%  author={~a},~%  booktitle={~a},~%  year={~a}~%}"
+                                     (cl-ppcre:regex-replace-all "[^a-zA-Z0-9]" (subseq (string-downcase title) 0 (min 20 (length title))) "")
+                                     title
+                                     (if (listp authors) (format nil "~{~a~^ and ~}" authors) (or authors ""))
+                                     venue
+                                     year))))))
+                 (error () nil))))))
+        ;; PMLR (proceedings.mlr.press) — ICML, AISTATS, COLT, etc.
+        ((cl-ppcre:scan "proceedings\\.mlr\\.press" url)
+         (let ((pmlr-match (cl-ppcre:register-groups-bind (vol slug)
+                               ("proceedings\\.mlr\\.press/(v\\d+)/([^/]+?)(?:\\.html)?$" url)
+                             (list vol slug))))
+           (when pmlr-match
+             (let ((bib-url (format nil "https://proceedings.mlr.press/~a/~a/~a.bib"
+                                    (first pmlr-match) (second pmlr-match) (second pmlr-match))))
+               (multiple-value-bind (body status)
+                   (dex:get bib-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 3)
+                 (when (and (= status 200) body (cl-ppcre:scan "@" body))
+                   (str:trim body)))))))
+        ;; NeurIPS (papers.nips.cc / papers.neurips.cc)
+        ((cl-ppcre:scan "papers\\.(?:nips|neurips)\\.cc" url)
+         (let ((neurips-hash (cl-ppcre:register-groups-bind (year hash)
+                                 ("papers\\.(?:nips|neurips)\\.cc/paper(?:_files)?/(\\d+)/(?:hash|file)/([a-f0-9]+)" url)
+                               (list year hash))))
+           (when neurips-hash
+             (let ((bib-url (format nil "https://papers.neurips.cc/paper_files/~a/hash/~a-Bibtex.bib"
+                                    (first neurips-hash) (second neurips-hash))))
+               (multiple-value-bind (body status)
+                   (dex:get bib-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 5)
+                 (when (and (= status 200) body (cl-ppcre:scan "@" body))
+                   (str:trim body)))))))
+        ;; JMLR
+        ((cl-ppcre:scan "jmlr\\.org" url)
+         (let ((jmlr-match (cl-ppcre:register-groups-bind (vol slug)
+                               ("jmlr\\.org/papers/(v\\d+)/([^/]+?)(?:\\.html)?$" url)
+                             (list vol slug))))
+           (when jmlr-match
+             (let ((bib-url (format nil "https://jmlr.org/papers/~a/~a/~a.bib"
+                                    (first jmlr-match) (second jmlr-match) (second jmlr-match))))
+               (multiple-value-bind (body status)
+                   (dex:get bib-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 3)
+                 (when (and (= status 200) body (cl-ppcre:scan "@" body))
+                   (str:trim body)))))))
+        ;; ResearchGate — try to extract DOI from page
+        ((cl-ppcre:scan "researchgate\\.net" url)
+         (let ((doi (ignore-errors
+                      (multiple-value-bind (body status)
+                          (dex:get url
+                            :headers '(("User-Agent" . "Mozilla/5.0"))
+                            :connect-timeout 10 :read-timeout 10
+                            :force-string t :max-redirects 5)
+                        (when (= status 200)
+                          (or (cl-ppcre:register-groups-bind (d)
+                                  ("citation_doi[^>]*content=\"(10\\.[^\"]+)\"" body) d)
+                              (cl-ppcre:register-groups-bind (d)
+                                  ("\"doi\":\"(10\\.[^\"]+)\"" body) d)
+                              (cl-ppcre:register-groups-bind (d)
+                                  ("doi\\.org/(10\\.[^\"\\s<]+)" body) d)))))))
+           (when doi (fetch-bibtex-via-doi doi))))
+        ;; Semantic Scholar
+        ((cl-ppcre:scan "semanticscholar\\.org" url)
+         (let ((paper-id (cl-ppcre:register-groups-bind (id)
+                             ("semanticscholar\\.org/paper/[^/]*/([a-f0-9]+)" url)
+                           id)))
+           (when paper-id
+             (let ((api-url (format nil "https://api.semanticscholar.org/graph/v1/paper/~a?fields=citationStyles" paper-id)))
+               (multiple-value-bind (body status)
+                   (dex:get api-url
+                     :headers '(("User-Agent" . "Mozilla/5.0"))
+                     :connect-timeout 10 :read-timeout 10
+                     :force-string t :max-redirects 3)
+                 (when (= status 200)
+                   (handler-case
+                       (let* ((json (cl-json:decode-json-from-string body))
+                              (styles (cdr (assoc :citation-styles json)))
+                              (bibtex (cdr (assoc :bibtex styles))))
+                         (when (and bibtex (cl-ppcre:scan "@" bibtex))
+                           (str:trim bibtex)))
+                     (error () nil))))))))
+        ;; DOI-based (doi.org, nature, ieee, springer, acm, aaai, etc.) — content negotiation
+        ((or (cl-ppcre:scan "doi\\.org/" url)
+             (cl-ppcre:scan "nature\\.com/" url)
+             (cl-ppcre:scan "ieeexplore\\.ieee\\.org/" url)
+             (cl-ppcre:scan "link\\.springer\\.com/" url)
+             (cl-ppcre:scan "dl\\.acm\\.org/" url)
+             (cl-ppcre:scan "ojs\\.aaai\\.org/" url))
+         (let ((doi (extract-doi-from-url url)))
+           (fetch-bibtex-via-doi doi)))
+        ;; Fallback: try to find DOI in the page's meta tags
+        (t
+         (let ((doi (ignore-errors
+                      (multiple-value-bind (body status)
+                          (dex:get url
+                            :headers '(("User-Agent" . "Mozilla/5.0"))
+                            :connect-timeout 10 :read-timeout 10
+                            :force-string t :max-redirects 5)
+                        (when (= status 200)
+                          (or (cl-ppcre:register-groups-bind (d)
+                                  ("citation_doi[^>]*content=\"(10\\.[^\"]+)\"" body) d)
+                              (cl-ppcre:register-groups-bind (d)
+                                  ("\"doi\":\"(10\\.[^\"]+)\"" body) d)
+                              (cl-ppcre:register-groups-bind (d)
+                                  ("doi\\.org/(10\\.[^\"\\s<]+)" body) d)))))))
+           (when doi (fetch-bibtex-via-doi doi)))))
+    (error (e)
+      (format t "~&[scraper] BibTeX fetch error for ~a: ~a~%" url e)
+      nil)))
+
 (defun pdf-url-to-abstract-url (url)
-  "Convert a PDF URL to its corresponding abstract/landing page URL.
-For arxiv: /pdf/ID -> /abs/ID. Returns NIL if no conversion is known."
+  "Convert a PDF URL to its corresponding abstract/landing page URL."
   (cond
     ;; arxiv.org/pdf/XXXX -> arxiv.org/abs/XXXX
     ((cl-ppcre:scan "arxiv\\.org/pdf/" url)
      (cl-ppcre:regex-replace "/pdf/" url "/abs/"))
-    ;; Other known patterns can be added here
+    ;; OpenReview /pdf?id=X -> /forum?id=X
+    ((cl-ppcre:scan "openreview\\.net/pdf\\?id=" url)
+     (cl-ppcre:regex-replace "/pdf\\?id=" url "/forum?id="))
+    ;; ACL Anthology .pdf -> without .pdf
+    ((cl-ppcre:scan "aclanthology\\.org/.*\\.pdf$" url)
+     (cl-ppcre:regex-replace "\\.pdf$" url ""))
+    ;; PMLR paper.pdf -> paper.html
+    ((cl-ppcre:scan "proceedings\\.mlr\\.press/.*/.*\\.pdf$" url)
+     (cl-ppcre:regex-replace "\\.pdf$" url ".html"))
+    ;; ACM /doi/pdf/ -> /doi/
+    ((cl-ppcre:scan "dl\\.acm\\.org/doi/pdf/" url)
+     (cl-ppcre:regex-replace "/doi/pdf/" url "/doi/"))
+    ;; Springer /content/pdf/ -> /article/ or /chapter/
+    ((cl-ppcre:scan "link\\.springer\\.com/content/pdf/" url)
+     (cl-ppcre:regex-replace "/content/pdf/(.*)\\.pdf$" url "/article/\\1"))
     (t nil)))
 
 (defun is-pdf-url-p (url)

@@ -11,7 +11,10 @@ OUTPUT_DIR="${1:-$SCRIPT_DIR/dist}"
 
 echo "Building standalone embeddings binary..."
 
-# Install dependencies if needed
+# Install dependencies if needed. Torch comes from the CPU-only index first;
+# the default PyPI build bundles CUDA and makes the binary ~2.8 GB.
+# Use a fresh virtualenv: an already-installed CUDA torch is kept as is.
+pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
 pip install --quiet pyinstaller flask sentence-transformers numpy
 
 # Build with PyInstaller

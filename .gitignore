@@ -17,6 +17,7 @@ embeddings/*.spec
 *.msi
 *.exe
 *.AppImage
+*.snap
 
 # Runtime
 *.db
@@ -32,6 +33,9 @@ __pycache__/
 *.swp
 *.swo
 *~
+
+# Articles
+medium-article.md
 
 # OS
 .DS_Store

@@ -1,5 +1,5 @@
 (defsystem "research-papers"
-  :version "1.0.0"
+  :version "1.1.0"
   :author "Research Papers App"
   :description "REST API backend for research papers manager"
   :depends-on ("hunchentoot"
@@ -19,5 +19,6 @@
                              (:file "database")
                              (:file "scraper")
                              (:file "gpt")
+                             (:file "macros")
                              (:file "api")
                              (:file "main")))))

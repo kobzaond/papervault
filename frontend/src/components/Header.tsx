@@ -8,6 +8,7 @@ import {
   SparklesIcon,
   FunnelIcon,
   XMarkIcon,
+  CommandLineIcon,
 } from '@heroicons/react/24/outline';
 import { SortOption, ViewMode, SearchMode } from '../types';
 
@@ -37,6 +38,7 @@ interface HeaderProps {
   onCollectionFilterChange: (id: string) => void;
   collections: CollectionOption[];
   onAddPaper: () => void;
+  onOpenMacros: () => void;
   onOpenSettings: () => void;
 }
 
@@ -61,6 +63,7 @@ export default function Header({
   onCollectionFilterChange,
   collections,
   onAddPaper,
+  onOpenMacros,
   onOpenSettings,
 }: HeaderProps) {
   const [showFilters, setShowFilters] = useState(false);
@@ -276,6 +279,15 @@ export default function Header({
             <button onClick={onAddPaper} className="btn-primary text-sm">
               <PlusIcon className="h-4 w-4" />
               <span className="hidden sm:inline">Add Paper</span>
+            </button>
+
+            {/* Macros */}
+            <button
+              onClick={onOpenMacros}
+              className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors duration-200"
+              title="Macros"
+            >
+              <CommandLineIcon className="h-5 w-5" />
             </button>
 
             {/* Settings */}

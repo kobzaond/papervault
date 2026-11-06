@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaperVault - Shared Collection</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwindcss.config = {
+      darkMode: 'media',
+      theme: {
+        extend: {
+          colors: {
+            primary: { 50:'#f0f9ff',100:'#e0f2fe',200:'#bae6fd',300:'#7dd3fc',400:'#38bdf8',500:'#0ea5e9',600:'#0284c7',700:'#0369a1',800:'#075985',900:'#0c4a6e' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .card-enter { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    .line-clamp-2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .line-clamp-3 { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+    .detail-panel { transition: transform 0.2s ease-out, opacity 0.2s ease-out; }
+    .detail-panel.hidden { transform: translateX(20px); opacity: 0; pointer-events: none; }
+    .view-toggle button.active { background: rgb(14,165,233); color: white; }
+  </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 min-h-screen">
+  <div id="app"></div>
+  <script>
+    const App = {
+      token: null,
+      collection: null,
+      papers: [],
+      filteredPapers: [],
+      searchQuery: '',
+      sortOption: 'date-desc',
+      viewMode: 'card',
+      selectedPaper: null,
+      loading: true,
+      error: null,
+
+      init() {
+        const match = window.location.hash.match(/^#\/shared\/([a-f0-9]{32})$/);
+        if (!match) { this.renderLanding(); return; }
+        this.token = match[1];
+        this.load();
+      },
+
+      async load() {
+        try {
+          const resp = await fetch(`/api/shared/${this.token}`);
+          if (resp.status === 410) { this.error = 'This share link has expired. Ask the owner to re-share.'; this.render(); return; }
+          if (!resp.ok) { this.error = 'This share link is invalid or has been revoked.'; this.render(); return; }
+          const data = await resp.json();
+          this.collection = data.collection;
+          this.papers = data.papers;
+          this.filteredPapers = [...this.papers];
+          this.loading = false;
+          this.render();
+        } catch {
+          this.error = 'Failed to load. Please try again.';
+          this.render();
+        }
+      },
+
+      filterAndSort() {
+        let results = [...this.papers];
+        if (this.searchQuery) {
+          const q = this.searchQuery.toLowerCase();
+          results = results.filter(p =>
+            (p.title || '').toLowerCase().includes(q) ||
+            (p.abstract || '').toLowerCase().includes(q) ||
+            (p.authors || '').toLowerCase().includes(q) ||
+            (p.notes || '').toLowerCase().includes(q) ||
+            (p.serviceName || '').toLowerCase().includes(q) ||
+            (p.mininote || '').toLowerCase().includes(q)
+          );
+        }
+        results.sort((a, b) => {
+          switch (this.sortOption) {
+            case 'title-asc': return (a.title || '').localeCompare(b.title || '');
+            case 'title-desc': return (b.title || '').localeCompare(a.title || '');
+            case 'date-asc': return (a.addedAt || '').localeCompare(b.addedAt || '');
+            default: return (b.addedAt || '').localeCompare(a.addedAt || '');
+          }
+        });
+        this.filteredPapers = results;
+      },
+
+      renderLanding() {
+        document.getElementById('app').innerHTML = `
+          <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 max-w-md text-center">
+              <div class="text-5xl mb-4">📚</div>
+              <h1 class="text-xl font-bold text-gray-900 dark:text-white mb-2">PaperVault</h1>
+              <p class="text-gray-500 dark:text-gray-400">Shared research paper collections</p>
+              <p class="text-xs text-gray-400 mt-4">Use a shared link to view a collection.</p>
+            </div>
+          </div>`;
+      },
+
+      render() {
+        if (this.error) {
+          document.getElementById('app').innerHTML = `
+            <div class="flex items-center justify-center min-h-screen p-4">
+              <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 max-w-md text-center">
+                <div class="text-5xl mb-4">🔗</div>
+                <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">Link Unavailable</h2>
+                <p class="text-sm text-gray-500 dark:text-gray-400">${this.esc(this.error)}</p>
+              </div>
+            </div>`;
+          return;
+        }
+
+        if (this.loading) {
+          document.getElementById('app').innerHTML = `
+            <div class="flex items-center justify-center min-h-screen">
+              <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+            </div>`;
+          return;
+        }
+
+        const expDate = new Date(this.collection.expiresAt).toLocaleDateString();
+        const syncDate = this.collection.lastSyncedAt ? new Date(this.collection.lastSyncedAt).toLocaleDateString() : 'Never';
+        const paperCount = this.filteredPapers.length;
+        const totalCount = this.papers.length;
+
+        document.getElementById('app').innerHTML = `
+          <div class="h-screen flex flex-col">
+            <!-- Header -->
+            <header class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-3 flex-shrink-0">
+              <div class="max-w-full mx-auto">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <h1 class="text-lg font-semibold text-gray-900 dark:text-white truncate">${this.esc(this.collection.name)}</h1>
+                    <span class="px-2 py-0.5 text-[10px] font-medium bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 rounded-full flex-shrink-0">Shared</span>
+                    <span class="text-xs text-gray-400 flex-shrink-0">${paperCount}${paperCount !== totalCount ? '/' + totalCount : ''} papers</span>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <!-- Search -->
+                    <div class="relative">
+                      <input type="text" id="search-input" value="${this.esc(this.searchQuery)}" placeholder="Search papers..."
+                        class="pl-8 pr-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 w-56 focus:outline-none focus:ring-1 focus:ring-primary-500" />
+                      <svg class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+                    </div>
+                    <!-- Sort -->
+                    <select id="sort-select"
+                      class="px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300">
+                      <option value="date-desc" ${this.sortOption==='date-desc'?'selected':''}>Newest</option>
+                      <option value="date-asc" ${this.sortOption==='date-asc'?'selected':''}>Oldest</option>
+                      <option value="title-asc" ${this.sortOption==='title-asc'?'selected':''}>Title A-Z</option>
+                      <option value="title-desc" ${this.sortOption==='title-desc'?'selected':''}>Title Z-A</option>
+                    </select>
+                    <!-- View toggle -->
+                    <div class="view-toggle flex border border-gray-300 dark:border-gray-600 rounded-lg overflow-hidden">
+                      <button data-view="card" class="px-2 py-1.5 text-xs ${this.viewMode==='card'?'active':'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z"/></svg>
+                      </button>
+                      <button data-view="table" class="px-2 py-1.5 text-xs ${this.viewMode==='table'?'active':'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5m-16.5 4.5h16.5m-16.5 4.5h16.5m-16.5 4.5h16.5"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                ${this.collection.description ? `<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">${this.esc(this.collection.description)}</p>` : ''}
+                <p class="text-[10px] text-gray-400 mt-0.5">Last synced: ${syncDate} · Expires: ${expDate}</p>
+              </div>
+            </header>
+
+            <!-- Main content -->
+            <div class="flex-1 flex overflow-hidden">
+              <!-- Paper list -->
+              <div class="flex-1 overflow-y-auto p-6" id="paper-list">
+                ${this.filteredPapers.length === 0
+                  ? `<div class="text-center py-20"><div class="text-gray-400 text-5xl mb-4">📂</div><p class="text-gray-500 dark:text-gray-400">${this.searchQuery ? 'No papers match your search' : 'This collection is empty'}</p></div>`
+                  : this.viewMode === 'card' ? this.renderCards() : this.renderTable()
+                }
+              </div>
+
+              <!-- Detail panel -->
+              <div id="detail-panel" class="detail-panel ${this.selectedPaper ? '' : 'hidden'} w-[450px] flex-shrink-0 border-l border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-y-auto">
+                ${this.selectedPaper ? this.renderDetail(this.selectedPaper) : ''}
+              </div>
+            </div>
+          </div>`;
+
+        this.bindEvents();
+      },
+
+      renderCards() {
+        return `<div class="grid grid-cols-1 md:grid-cols-2 ${this.selectedPaper ? '' : 'lg:grid-cols-3'} gap-4">
+          ${this.filteredPapers.map((p, i) => this.renderCard(p, i)).join('')}
+        </div>`;
+      },
+
+      renderCard(paper, idx) {
+        const isSelected = this.selectedPaper && this.selectedPaper.id === paper.id;
+        const truncAbstract = paper.abstract ? (paper.abstract.length > 120 ? paper.abstract.slice(0, 120) + '...' : paper.abstract) : '';
+        return `
+          <div class="card-enter cursor-pointer bg-white dark:bg-gray-800 rounded-xl border ${isSelected ? 'border-primary-400 ring-1 ring-primary-400' : 'border-gray-200 dark:border-gray-700'} shadow-sm p-4 hover:shadow-md transition-all" data-paper-idx="${idx}">
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <h3 class="text-sm font-semibold text-gray-900 dark:text-white line-clamp-2 flex-1">${this.esc(paper.title)}</h3>
+              <div class="flex gap-0.5 flex-shrink-0">
+                ${paper.starred ? '<span class="text-yellow-500 text-sm">★</span>' : ''}
+                ${paper.flagged ? '<span class="text-red-500 text-sm">⚑</span>' : ''}
+              </div>
+            </div>
+            ${paper.authors ? `<p class="text-xs text-gray-500 dark:text-gray-400 mb-1.5 truncate">${this.esc(paper.authors)}</p>` : ''}
+            <div class="flex items-center gap-1.5 mb-2">
+              ${paper.serviceName ? `<span class="px-1.5 py-0.5 text-[10px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">${this.esc(paper.serviceName)}</span>` : ''}
+              ${paper.pdfUrl ? `<span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded">PDF</span>` : ''}
+            </div>
+            ${truncAbstract ? `<p class="text-xs text-gray-600 dark:text-gray-300 line-clamp-3">${this.esc(truncAbstract)}</p>` : ''}
+            ${paper.mininote ? `<p class="text-xs text-primary-600 dark:text-primary-400 italic mt-2 truncate">📝 ${this.esc(paper.mininote)}</p>` : ''}
+          </div>`;
+      },
+
+      renderTable() {
+        return `
+          <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+            <table class="w-full text-sm">
+              <thead class="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-600">
+                <tr>
+                  <th class="text-left px-4 py-2 font-medium text-gray-600 dark:text-gray-300">Title</th>
+                  <th class="text-left px-4 py-2 font-medium text-gray-600 dark:text-gray-300 w-32">Authors</th>
+                  <th class="text-left px-4 py-2 font-medium text-gray-600 dark:text-gray-300 w-24">Source</th>
+                  <th class="text-center px-4 py-2 font-medium text-gray-600 dark:text-gray-300 w-16">PDF</th>
+                  <th class="text-left px-4 py-2 font-medium text-gray-600 dark:text-gray-300 w-20">Added</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                ${this.filteredPapers.map((p, i) => `
+                  <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30 cursor-pointer ${this.selectedPaper && this.selectedPaper.id === p.id ? 'bg-primary-50 dark:bg-primary-900/10' : ''}" data-paper-idx="${i}">
+                    <td class="px-4 py-2.5">
+                      <div class="flex items-center gap-1.5">
+                        ${p.starred ? '<span class="text-yellow-500 text-xs">★</span>' : ''}
+                        ${p.flagged ? '<span class="text-red-500 text-xs">⚑</span>' : ''}
+                        <span class="text-gray-900 dark:text-white font-medium truncate max-w-[400px]">${this.esc(p.title)}</span>
+                      </div>
+                      ${p.mininote ? `<p class="text-[10px] text-primary-600 dark:text-primary-400 italic mt-0.5 truncate">📝 ${this.esc(p.mininote)}</p>` : ''}
+                    </td>
+                    <td class="px-4 py-2.5 text-xs text-gray-500 dark:text-gray-400 truncate">${this.esc(p.authors || '')}</td>
+                    <td class="px-4 py-2.5"><span class="text-[10px] px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">${this.esc(p.serviceName || '')}</span></td>
+                    <td class="px-4 py-2.5 text-center">${p.pdfUrl ? '<span class="text-red-500 text-xs">📄</span>' : '<span class="text-gray-300">—</span>'}</td>
+                    <td class="px-4 py-2.5 text-xs text-gray-400">${p.addedAt ? new Date(p.addedAt).toLocaleDateString() : ''}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      },
+
+      renderDetail(paper) {
+        return `
+          <div class="p-5">
+            <!-- Close button -->
+            <div class="flex items-center justify-between mb-4">
+              <span class="text-[10px] text-gray-400 uppercase tracking-wide font-medium">Paper Details</span>
+              <button id="close-detail" class="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+                <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+
+            <!-- Title -->
+            <h2 class="text-base font-semibold text-gray-900 dark:text-white mb-2">${this.esc(paper.title)}</h2>
+
+            <!-- Meta -->
+            ${paper.authors ? `<p class="text-xs text-gray-500 dark:text-gray-400 mb-2">${this.esc(paper.authors)}</p>` : ''}
+            <div class="flex flex-wrap gap-1.5 mb-4">
+              ${paper.serviceName ? `<span class="px-2 py-0.5 text-[10px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-full">${this.esc(paper.serviceName)}</span>` : ''}
+              ${paper.starred ? '<span class="px-2 py-0.5 text-[10px] font-medium bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300 rounded-full">★ Starred</span>' : ''}
+              ${paper.flagged ? '<span class="px-2 py-0.5 text-[10px] font-medium bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 rounded-full">⚑ Flagged</span>' : ''}
+              ${paper.addedAt ? `<span class="px-2 py-0.5 text-[10px] text-gray-400 rounded-full">Added ${new Date(paper.addedAt).toLocaleDateString()}</span>` : ''}
+            </div>
+
+            <!-- Actions -->
+            <div class="flex flex-wrap gap-2 mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
+              ${paper.url ? `<a href="${this.esc(paper.url)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
+                Open Page
+              </a>` : ''}
+              ${paper.pdfUrl ? `<a href="${this.esc(paper.pdfUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+                View PDF
+              </a>` : ''}
+            </div>
+
+            <!-- Mininote -->
+            ${paper.mininote ? `
+              <div class="mb-4">
+                <h4 class="text-[10px] uppercase tracking-wide font-medium text-gray-400 mb-1">Quick Note</h4>
+                <p class="text-sm text-primary-700 dark:text-primary-300 italic bg-primary-50 dark:bg-primary-900/20 rounded-lg px-3 py-2">${this.esc(paper.mininote)}</p>
+              </div>
+            ` : ''}
+
+            <!-- Abstract -->
+            ${paper.abstract ? `
+              <div class="mb-4">
+                <h4 class="text-[10px] uppercase tracking-wide font-medium text-gray-400 mb-1">Abstract</h4>
+                <p class="text-xs text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">${this.esc(paper.abstract)}</p>
+              </div>
+            ` : ''}
+
+            <!-- Notes -->
+            ${paper.notes ? `
+              <div class="mb-4">
+                <h4 class="text-[10px] uppercase tracking-wide font-medium text-gray-400 mb-1">Notes</h4>
+                <div class="text-xs text-gray-700 dark:text-gray-300 leading-relaxed bg-gray-50 dark:bg-gray-900 rounded-lg px-3 py-2 whitespace-pre-wrap">${this.esc(paper.notes)}</div>
+              </div>
+            ` : ''}
+
+            <!-- BibTeX -->
+            ${paper.bibtex ? `
+              <div class="mb-4">
+                <div class="flex items-center justify-between mb-1">
+                  <h4 class="text-[10px] uppercase tracking-wide font-medium text-gray-400">BibTeX</h4>
+                  <button id="copy-bibtex" class="text-[10px] text-primary-600 hover:text-primary-800 dark:text-primary-400 font-medium">Copy</button>
+                </div>
+                <pre class="text-[10px] text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-900 rounded-lg px-3 py-2 overflow-x-auto whitespace-pre-wrap font-mono">${this.esc(paper.bibtex)}</pre>
+              </div>
+            ` : ''}
+          </div>`;
+      },
+
+      bindEvents() {
+        const searchInput = document.getElementById('search-input');
+        if (searchInput) {
+          searchInput.addEventListener('input', (e) => {
+            this.searchQuery = e.target.value;
+            this.filterAndSort();
+            this.render();
+            document.getElementById('search-input')?.focus();
+          });
+        }
+
+        const sortSelect = document.getElementById('sort-select');
+        if (sortSelect) {
+          sortSelect.addEventListener('change', (e) => {
+            this.sortOption = e.target.value;
+            this.filterAndSort();
+            this.render();
+          });
+        }
+
+        document.querySelectorAll('.view-toggle button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.viewMode = btn.dataset.view;
+            this.render();
+          });
+        });
+
+        document.querySelectorAll('[data-paper-idx]').forEach(el => {
+          el.addEventListener('click', () => {
+            const idx = parseInt(el.dataset.paperIdx);
+            this.selectedPaper = this.filteredPapers[idx];
+            this.render();
+          });
+        });
+
+        const closeBtn = document.getElementById('close-detail');
+        if (closeBtn) {
+          closeBtn.addEventListener('click', () => {
+            this.selectedPaper = null;
+            this.render();
+          });
+        }
+
+        const copyBibtex = document.getElementById('copy-bibtex');
+        if (copyBibtex && this.selectedPaper?.bibtex) {
+          copyBibtex.addEventListener('click', () => {
+            navigator.clipboard.writeText(this.selectedPaper.bibtex);
+            copyBibtex.textContent = 'Copied!';
+            setTimeout(() => { copyBibtex.textContent = 'Copy'; }, 1500);
+          });
+        }
+      },
+
+      esc(str) {
+        if (!str) return '';
+        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+    };
+
+    window.addEventListener('hashchange', () => App.init());
+    App.init();
+  </script>
+</body>
+</html>

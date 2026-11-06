@@ -31,7 +31,15 @@ A desktop application for managing, organizing, and searching research papers. A
 
 ## Download
 
-**Linux (amd64):** [PaperVault_1.0.0_amd64.deb](https://kobzaond.cloud/PaperVault_1.0.0_amd64.deb)
+**Linux (Snap Store):**
+
+```bash
+sudo snap install papervault
+```
+
+The snap keeps its data in `~/snap/papervault/`, separate from a `.deb` or source install.
+
+**Linux (amd64, .deb):** [PaperVault_1.0.0_amd64.deb](https://kobzaond.cloud/PaperVault_1.0.0_amd64.deb)
 
 ```bash
 wget https://kobzaond.cloud/PaperVault_1.0.0_amd64.deb
@@ -66,7 +74,10 @@ Open http://localhost:5173 (browser mode) or wait for the Tauri window.
 
 ```bash
 ./build.sh        # Produces .deb (Linux) or .msi (Windows via build.bat)
+snapcraft pack    # Wraps the .deb from ./build.sh into a snap (needs snapcraft + LXD)
 ```
+
+Build the embeddings service in a fresh virtualenv so the CPU-only torch is used.
 
 ## Configuration
 

@@ -9,13 +9,15 @@ import {
   SparklesIcon,
   StarIcon as StarOutline,
   FlagIcon as FlagOutline,
+  DocumentDuplicateIcon,
+  EyeIcon,
 } from '@heroicons/react/24/outline';
 import {
   StarIcon as StarSolid,
   FlagIcon as FlagSolid,
 } from '@heroicons/react/24/solid';
 import { Paper } from '../types';
-import { regenerateSummary, updatePaper } from '../api';
+import { regenerateSummary, updatePaper, fetchBibtex } from '../api';
 
 interface PaperDetailProps {
   paper: Paper;
@@ -24,6 +26,7 @@ interface PaperDetailProps {
   onDelete: () => void;
   onOpenLink: (url: string) => void;
   onPaperUpdated: (paper: Paper) => void;
+  onViewPaper?: () => void;
 }
 
 export default function PaperDetail({
@@ -33,6 +36,7 @@ export default function PaperDetail({
   onDelete,
   onOpenLink,
   onPaperUpdated,
+  onViewPaper,
 }: PaperDetailProps) {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editingNotes, setEditingNotes] = useState(false);
@@ -71,6 +75,40 @@ export default function PaperDetail({
       console.error('Failed to save notes:', err);
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const [bibtexCopied, setBibtexCopied] = useState(false);
+  const [bibtexLoading, setBibtexLoading] = useState(false);
+
+  const handleCopyBibtex = async () => {
+    setBibtexLoading(true);
+    try {
+      const result = await fetchBibtex(paper.id);
+      await navigator.clipboard.writeText(result.bibtex);
+      setBibtexCopied(true);
+      setTimeout(() => setBibtexCopied(false), 2000);
+    } catch {
+      // Fallback: generate locally if API fails
+      const date = new Date(paper.dateAdded);
+      const year = date.getFullYear();
+      const titleWords = (paper.title || 'untitled').split(/\s+/).slice(0, 3).join('').replace(/[^a-zA-Z]/g, '').toLowerCase();
+      const citeKey = `${paper.serviceName.replace(/[^a-zA-Z]/g, '').toLowerCase() || 'web'}${year}${titleWords}`;
+      const bibtex = `@article{${citeKey},\n  title  = {${paper.title || 'Untitled'}},\n  year   = {${year}},\n  url    = {${paper.url}},\n  note   = {Accessed: ${date.toISOString().slice(0, 10)}}\n}`;
+      try {
+        await navigator.clipboard.writeText(bibtex);
+      } catch {
+        const textarea = document.createElement('textarea');
+        textarea.value = bibtex;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setBibtexCopied(true);
+      setTimeout(() => setBibtexCopied(false), 2000);
+    } finally {
+      setBibtexLoading(false);
     }
   };
 
@@ -257,9 +295,19 @@ export default function PaperDetail({
             <ArrowTopRightOnSquareIcon className="h-4 w-4" />
             Open Link
           </button>
+          {onViewPaper && (
+            <button onClick={onViewPaper} className="btn-secondary text-sm">
+              <EyeIcon className="h-4 w-4" />
+              View
+            </button>
+          )}
           <button onClick={onEdit} className="btn-secondary text-sm">
             <PencilSquareIcon className="h-4 w-4" />
             Edit
+          </button>
+          <button onClick={handleCopyBibtex} disabled={bibtexLoading} className="btn-secondary text-sm">
+            <DocumentDuplicateIcon className="h-4 w-4" />
+            {bibtexLoading ? 'Fetching...' : bibtexCopied ? 'Copied!' : 'BibTeX'}
           </button>
           <div className="flex-1" />
           <button onClick={onDelete} className="btn-danger text-sm">

@@ -12,7 +12,7 @@
   (setf *server*
         (make-instance 'api-acceptor
                        :port port
-                       :address "0.0.0.0"))
+                       :address "127.0.0.1"))
   (hunchentoot:start *server*)
   (format t "~&Server started on port ~a~%" port)
   *server*)
@@ -26,8 +26,19 @@
   (disconnect-db)
   (format t "~&Database disconnected.~%"))
 
+(defun init-paths ()
+  "Recompute config and database paths from the current HOME.
+The defparameters are evaluated when save-lisp-and-die builds the binary,
+so without this the binary keeps the build machine's home directory."
+  (let ((home (user-homedir-pathname)))
+    (setf *config-directory* (merge-pathnames ".config/research-papers/" home)
+          *config-file* (merge-pathnames "config.lisp" *config-directory*)
+          *db-directory* (merge-pathnames ".local/share/research-papers/" home)
+          *db-path* (merge-pathnames "papers.db" *db-directory*))))
+
 (defun main ()
   "Entry point for the application."
+  (init-paths)
   (start-server)
   ;; Keep the process alive
   (format t "~&Press Ctrl+C to stop the server.~%")

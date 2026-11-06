@@ -9,12 +9,14 @@ import {
   FolderPlusIcon,
   StarIcon as StarOutline,
   FlagIcon as FlagOutline,
+  DocumentDuplicateIcon,
 } from '@heroicons/react/24/outline';
 import {
   StarIcon as StarSolid,
   FlagIcon as FlagSolid,
 } from '@heroicons/react/24/solid';
 import { Paper } from '../types';
+import { fetchBibtex } from '../api';
 
 const COLLECTION_COLORS = [
   'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300',
@@ -62,6 +64,22 @@ export default function PaperCard({
 }: PaperCardProps) {
   const [editingMininote, setEditingMininote] = useState(false);
   const [mininoteValue, setMininoteValue] = useState(paper.mininote || '');
+  const [bibtexCopied, setBibtexCopied] = useState(false);
+
+  const handleCopyBibtex = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const result = await fetchBibtex(paper.id);
+      await navigator.clipboard.writeText(result.bibtex);
+    } catch {
+      const year = new Date(paper.dateAdded).getFullYear();
+      const key = `${paper.serviceName.replace(/[^a-zA-Z]/g, '').toLowerCase()}${year}`;
+      const bibtex = `@article{${key},\n  title = {${paper.title}},\n  year = {${year}},\n  url = {${paper.url}}\n}`;
+      try { await navigator.clipboard.writeText(bibtex); } catch { /* */ }
+    }
+    setBibtexCopied(true);
+    setTimeout(() => setBibtexCopied(false), 2000);
+  };
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -266,6 +284,13 @@ export default function PaperCard({
                     Collection
                   </button>
                 )}
+                <button
+                  onClick={handleCopyBibtex}
+                  className="btn-ghost text-xs"
+                >
+                  <DocumentDuplicateIcon className="h-3.5 w-3.5" />
+                  {bibtexCopied ? 'Copied!' : 'BibTeX'}
+                </button>
                 {onUpdateMininote && (
                   <button
                     onClick={(e) => {
